@@ -143,4 +143,19 @@ export const registerSettings = () => {
          }
       );
    }
+
+   if (game.system.id === "dnd5e") {
+      game.settings.register(
+         constants.modName,
+         "dnd5e-trigger-on-system-critical",
+         {
+            name: "dramatic-rolls.settings.dnd5e-trigger-on-system-critical.name",
+            hint: "dramatic-rolls.settings.dnd5e-trigger-on-system-critical.label",
+            scope: "world",
+            config: true,
+            default: true,
+            type: Boolean,
+         }
+      );
+   }
 };

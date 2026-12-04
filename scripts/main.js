@@ -24,113 +24,128 @@ Hooks.on("ready", () => {
    initRollCollection();
 });
 
-export const handleEffects = (roll, isPublic = true) => {
+export const handleEffects = (rolls, isPublic = true) => {
    const shouldPlay =
       isPublic ||
       !game.settings.get(constants.modName, "trigger-on-public-only");
    const shouldBroadcastToOtherPlayers = isPublic;
-   const summarizedDieRolls = getSummarizedDieRolls(roll);
-   const { isCrit, isOverrideCrit } = determineIfCrit(summarizedDieRolls);
-   const { isFumble, isOverrideFumble } = determineIfFumble(summarizedDieRolls);
+   const summarizedDieRolls = getSummarizedDieRolls(rolls);
+   const systemResults = rolls.map(getSystemCritState);
+   const { isCrit, isOverrideCrit } = determineIfCrit(
+      summarizedDieRolls,
+      systemResults
+   );
+   const { isFumble, isOverrideFumble } = determineIfFumble(
+      summarizedDieRolls,
+      systemResults
+   );
+
+   if (constants.debugMode) {
+      console.log("dramatic-rolls | handleEffects", {
+         rolls,
+         summarizedDieRolls,
+         systemResults,
+         isCrit,
+         isOverrideCrit,
+         isFumble,
+         isOverrideFumble,
+      });
+   }
 
    if (shouldPlay && isCrit) {
       animationController.playCriticalAnimation(
-         isOverrideCrit ? 'Crit!' : summarizedDieRolls[0].result,
+         isOverrideCrit ? "Crit!" : 20,
          shouldBroadcastToOtherPlayers
       );
    }
 
    if (shouldPlay && isFumble) {
       animationController.playFumbleAnimation(
-         isOverrideFumble ? 'Fumble!' : summarizedDieRolls[0].result,
+         isOverrideFumble ? "Fumble!" : 1,
          shouldBroadcastToOtherPlayers
       );
    }
 };
 
-const getIsRollOverrideCrit = (roll) => {
-   if (
-      game.system.id === "pf2e" &&
-      game.settings.get(constants.modName, "pf2e-trigger-on-degree-of-success")
-   ) {
-      return roll.options?.degreeOfSuccess === 3;
+const getSettingSafe = (key) => {
+   try {
+      return game.settings.get(constants.modName, key);
+   } catch {
+      // Setting is only registered for its matching system.
+      return false;
    }
-   if (game.system.id === "gurps") {
-      return parseFromGurpsRoll(roll).isCritSuccess
-   }
-   return false;
 };
 
-const getIsRollOverrideFumble = (roll) => {
-   if (
-      game.system.id === "pf2e" &&
-      game.settings.get(constants.modName, "pf2e-trigger-on-degree-of-success")
-   ) {
-      return roll.options?.degreeOfSuccess === 0;
+/**
+ * Crit/fumble as decided by the game system itself, independent of whether
+ * a d20 showed a natural 20 or 1. Evaluated per roll, not per die, so it
+ * still works when a system's roll has no plain Die terms.
+ */
+const getSystemCritState = (roll) => {
+   const none = { isCrit: false, isFumble: false };
+   if (!roll) return none;
+
+   switch (game.system.id) {
+      case "pf2e": {
+         if (!getSettingSafe("pf2e-trigger-on-degree-of-success")) return none;
+         const dos = roll.options?.degreeOfSuccess ?? roll.degreeOfSuccess;
+         return { isCrit: dos === 3, isFumble: dos === 0 };
+      }
+      case "dnd5e": {
+         if (!getSettingSafe("dnd5e-trigger-on-system-critical")) return none;
+         // Only d20 tests. Damage rolls also expose isCritical (for crit
+         // damage), which must not re-trigger the effect.
+         const D20Roll = CONFIG.Dice?.D20Roll;
+         if (!D20Roll || !(roll instanceof D20Roll)) return none;
+         return { isCrit: roll.isCritical === true, isFumble: roll.isFumble === true };
+      }
+      case "gurps": {
+         try {
+            const { isCritSuccess, isCritFailure } = parseFromGurpsRoll(roll);
+            return { isCrit: !!isCritSuccess, isFumble: !!isCritFailure };
+         } catch (err) {
+            if (constants.debugMode) console.warn("dramatic-rolls | GURPS parse failed", err);
+            return none;
+         }
+      }
+      default:
+         return none;
    }
-   if (game.system.id === "gurps") {
-      return parseFromGurpsRoll(roll).isCritFailure
-   }
-   return false;
 };
 
 const getSummarizedDieRolls = (rolls) => {
    const Die = getDieClass();
-   const die = rolls.flatMap((roll) => {
-      const d = roll.terms.filter((t) => t instanceof Die);
-      const isOverrideCrit = getIsRollOverrideCrit(roll);
-      const isOverrideFumble = getIsRollOverrideFumble(roll);
-      return d.map((d) => ({ ...d, isOverrideCrit, isOverrideFumble }));
-   });
-
-   const results = die.flatMap((d) => {
-      const faces = d?.faces ?? d?._faces;
-      const results =
-         d.results?.filter((r) => r.active)?.map((r) => r.result) ?? [];
-
-      return results.map((r) => {
-         return {
-            faces: faces,
-            result: r,
-            isOverrideCrit: d.isOverrideCrit,
-            isOverrideFumble: d.isOverrideFumble,
-         };
-      });
-   });
-
-   return results;
+   return rolls.flatMap((roll) =>
+      (roll?.terms ?? [])
+         .filter((term) => term instanceof Die)
+         .flatMap((term) => {
+            // Read straight off the term (no object spread), so this works
+            // whether faces/results are own properties or accessors.
+            const faces = term.faces ?? term._faces;
+            return (term.results ?? [])
+               .filter((r) => r.active)
+               .map((r) => ({ faces, result: r.result }));
+         })
+   );
 };
 
-const determineIfCrit = (summarizedDieRolls) => {
+const hasNatural = (summarizedDieRolls, value) =>
+   summarizedDieRolls.some((r) => r.faces === 20 && r.result === value);
+
+const determineIfCrit = (summarizedDieRolls, systemResults) => {
+   const natural = hasNatural(summarizedDieRolls, 20);
+   const system = systemResults.some((r) => r.isCrit);
    return {
-      isCrit: !!(
-         summarizedDieRolls
-            .filter((r) => r.faces === 20)
-            .some((r) => r.result === 20) ||
-         summarizedDieRolls.some((r) => r.isOverrideCrit) ||
-         constants.overrideCrit
-      ),
-      isOverrideCrit:
-         !summarizedDieRolls
-            .filter((r) => r.faces === 20)
-            .some((r) => r.result === 20) &&
-         summarizedDieRolls.some((r) => r.isOverrideCrit),
+      isCrit: natural || system || !!constants.overrideCrit,
+      isOverrideCrit: !natural && system,
    };
 };
 
-const determineIfFumble = (summarizedDieRolls) => {
+const determineIfFumble = (summarizedDieRolls, systemResults) => {
+   const natural = hasNatural(summarizedDieRolls, 1);
+   const system = systemResults.some((r) => r.isFumble);
    return {
-      isFumble: !!(
-         summarizedDieRolls
-            .filter((r) => r.faces === 20)
-            .some((r) => r.result === 1) ||
-         summarizedDieRolls.some((r) => r.isOverrideFumble) ||
-         constants.overrideFumble
-      ),
-      isOverrideFumble:
-         !summarizedDieRolls
-            .filter((r) => r.faces === 20)
-            .some((r) => r.result === 1) &&
-         summarizedDieRolls.some((r) => r.isOverrideFumble),
+      isFumble: natural || system || !!constants.overrideFumble,
+      isOverrideFumble: !natural && system,
    };
 };
