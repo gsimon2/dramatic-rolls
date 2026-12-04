@@ -1,8 +1,9 @@
 import constants from "../../constants.js";
+import { getFormApplicationClass } from "../compat.js";
 import { defaultSettings } from "./settings.js";
 import animationController from "../controllers/animationController.js";
 
-export class ConfigureAnimationSettingsForm extends FormApplication {
+export class ConfigureAnimationSettingsForm extends getFormApplicationClass() {
    static get defaultOptions() {
       return foundry.utils.mergeObject(super.defaultOptions, {
          title: game.i18n.localize(

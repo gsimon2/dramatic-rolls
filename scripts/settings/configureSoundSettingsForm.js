@@ -1,8 +1,9 @@
 import constants from "../../constants.js";
+import { getFormApplicationClass, getFilePickerClass } from "../compat.js";
 import soundEffectController from "../controllers/soundEffectController.js";
 import { defaultSettings } from "./settings.js";
 
-export class ConfigureSoundSettingsForm extends FormApplication {
+export class ConfigureSoundSettingsForm extends getFormApplicationClass() {
    static get defaultOptions() {
       return foundry.utils.mergeObject(super.defaultOptions, {
          title: game.i18n.localize(`${constants.modName}.configure-sounds-settings-form.title`),
@@ -50,7 +51,7 @@ export class ConfigureSoundSettingsForm extends FormApplication {
    simulateCritInputClick(e) {
       e.preventDefault();
       e.stopPropagation();
-      new FilePicker({
+      new (getFilePickerClass())({
          type: "audio",
          displayMode: "list",
          canUpload: "true",
@@ -61,7 +62,7 @@ export class ConfigureSoundSettingsForm extends FormApplication {
    simulateFumbleInputClick(e) {
       e.preventDefault();
       e.stopPropagation();
-      new FilePicker({
+      new (getFilePickerClass())({
          type: "audio",
          displayMode: "list",
          canUpload: "true",

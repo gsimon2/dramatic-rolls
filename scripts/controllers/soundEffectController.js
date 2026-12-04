@@ -1,4 +1,5 @@
 import constants from "../../constants.js";
+import { getAudioHelper } from "../compat.js";
 
 const baseSoundPath = `modules/${constants.modName}/sounds`;
 
@@ -62,12 +63,8 @@ const playSound = (soundParams, broadcastSound, overrideVolume = null) => {
       volume: adjustedVolume,
    };
 
-   if (foundry?.audio?.AudioHelper) {
-      foundry.audio.AudioHelper.play(adjustedSoundParams, broadcastSound);
-   } else {
-      AudioHelper.play(adjustedSoundParams, broadcastSound);
-   }
-}
+   getAudioHelper().play(adjustedSoundParams, broadcastSound);
+};
 
 export default {
    critSoundEffectFiles,

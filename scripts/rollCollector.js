@@ -1,5 +1,6 @@
 import constants from "../constants.js";
 import { handleEffects } from "./main.js";
+import { getCoreGeneration, getMessageAuthor } from "./compat.js";
 
 /**
  * Pending Rolls Map
@@ -24,7 +25,7 @@ export const initRollCollection = () => {
          }
       }
 
-      const isRoller = msg.author.id == game.userId;
+      const isRoller = getMessageAuthor(msg)?.id == game.userId;
       const isPublicRoll = rolls.length && !msg.whisper.length;
 
       if (!!rolls.length && isRoller && !disableDueToNPC(msg.speaker)) {
@@ -32,7 +33,12 @@ export const initRollCollection = () => {
       }
    });
 
-   Hooks.on("renderChatMessage", (msg) => {
+   // renderChatMessage was deprecated in v13 in favor of renderChatMessageHTML
+   // (and is slated for removal). Only the message argument is used, so the
+   // same handler works for both hooks.
+   const renderHook =
+      getCoreGeneration() >= 13 ? "renderChatMessageHTML" : "renderChatMessage";
+   Hooks.on(renderHook, (msg) => {
       const storedInfo = pendingRolls.get(msg.id);
 
       if (!storedInfo) {

@@ -6,6 +6,7 @@ import constants from "../constants.js";
 import { initRollCollection } from "./rollCollector.js";
 import { parseFromGurpsRoll } from "./utils.js";
 import animationController from "./controllers/animationController.js";
+import { getDieClass } from "./compat.js";
 
 Hooks.on("init", () => {
    registerSettings();
@@ -74,8 +75,9 @@ const getIsRollOverrideFumble = (roll) => {
 };
 
 const getSummarizedDieRolls = (rolls) => {
+   const Die = getDieClass();
    const die = rolls.flatMap((roll) => {
-      const d = roll.terms.filter((t) => t instanceof foundry.dice.terms.Die);
+      const d = roll.terms.filter((t) => t instanceof Die);
       const isOverrideCrit = getIsRollOverrideCrit(roll);
       const isOverrideFumble = getIsRollOverrideFumble(roll);
       return d.map((d) => ({ ...d, isOverrideCrit, isOverrideFumble }));
