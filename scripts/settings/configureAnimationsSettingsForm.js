@@ -3,6 +3,16 @@ import { getFormApplicationClass } from "../compat.js";
 import { defaultSettings } from "./settings.js";
 import animationController from "../controllers/animationController.js";
 
+const ANIMATION_LISTS = ["criticalAnimations", "fumbleAnimations"];
+
+// Merge the stored enabled flags onto the full list of known animations, so
+// newly added animations appear (enabled) and removed ones are dropped.
+const toStoredList = (known, stored) =>
+   known.map((animation) => ({
+      id: animation.id,
+      enabled: stored?.find((a) => a.id === animation.id)?.enabled ?? true,
+   }));
+
 export class ConfigureAnimationSettingsForm extends getFormApplicationClass() {
    static get defaultOptions() {
       return foundry.utils.mergeObject(super.defaultOptions, {
@@ -17,106 +27,104 @@ export class ConfigureAnimationSettingsForm extends getFormApplicationClass() {
       });
    }
 
-   storedSettings = {};
+   /** Working copy edited by the form until saved; see the sound form. */
+   storedSettings = null;
 
-   getData(options) {
-      if ($.isEmptyObject(this.storedSettings)) {
-         this.storedSettings = game.settings.get(constants.modName, "settings");
-      }
-
-      const nonSettingData = {
-         criticalAnimations: animationController.criticalAnimations.map(
-            (animation) => ({
-               ...animation,
-               ...(this.storedSettings.criticalAnimations.find(
-                  (a) => animation.id === a.id
-               ) ?? { enabled: true }),
-            })
+   loadStoredSettings(source) {
+      this.storedSettings = {
+         criticalAnimations: toStoredList(
+            animationController.criticalAnimations,
+            source?.criticalAnimations
          ),
-         fumbleAnimations: animationController.fumbleAnimations.map(
-            (animation) => ({
-               ...animation,
-               ...(this.storedSettings.fumbleAnimations.find(
-                  (a) => animation.id === a.id
-               ) ?? { enabled: true }),
-            })
+         fumbleAnimations: toStoredList(
+            animationController.fumbleAnimations,
+            source?.fumbleAnimations
          ),
       };
+   }
 
-      const data = foundry.utils.mergeObject(
-         this.storedSettings,
-         nonSettingData
-      );
+   getData(options) {
+      if (!this.storedSettings) {
+         this.loadStoredSettings(
+            game.settings.get(constants.modName, "settings")
+         );
+      }
 
-      this.data = data;
-      return data;
+      const withNames = (known, stored) =>
+         known.map((animation, index) => ({
+            id: animation.id,
+            name: animation.name,
+            enabled: stored[index].enabled,
+         }));
+
+      return {
+         criticalAnimations: withNames(
+            animationController.criticalAnimations,
+            this.storedSettings.criticalAnimations
+         ),
+         fumbleAnimations: withNames(
+            animationController.fumbleAnimations,
+            this.storedSettings.fumbleAnimations
+         ),
+      };
    }
 
    activateListeners(html) {
       super.activateListeners(html);
-      html.find('button[name="reset"]').click(this.onReset.bind(this));
-      this.bindEnableAnimationButtons(html);
-      this.bindPlayAnimationButtons(html);
-   }
+      const root = html instanceof HTMLElement ? html : html[0];
 
-   bindPlayAnimationButtons(html) {
-      this.data.criticalAnimations.forEach((animation, index) => {
-         html
-            .find(`button[id="play-crit-animation-${index}`)
-            .click(
-               ((e) => this.onPlayAnimation(e, animation.id, 20)).bind(this)
+      root
+         .querySelector('button[name="reset"]')
+         ?.addEventListener("click", (e) => this.onReset(e));
+
+      root.querySelectorAll("[data-animation-action]").forEach((el) => {
+         const list = el.dataset.animationList;
+         const index = Number(el.dataset.animationIndex);
+         if (!ANIMATION_LISTS.includes(list) || Number.isNaN(index)) return;
+
+         if (el.dataset.animationAction === "toggle") {
+            el.addEventListener("change", (e) =>
+               this.onEnableToggle(e, list, index)
             );
-      });
-      this.data.fumbleAnimations.forEach((animation, index) => {
-         html
-            .find(`button[id="play-fumble-animation-${index}`)
-            .click(
-               ((e) => this.onPlayAnimation(e, animation.id, 1)).bind(this)
+         } else if (el.dataset.animationAction === "play") {
+            el.addEventListener("click", (e) =>
+               this.onPlayAnimation(e, list, index)
             );
+         }
       });
    }
 
-   bindEnableAnimationButtons(html) {
-      this.data.criticalAnimations.forEach((animation, index) => {
-         html
-            .find(`#enable-crit-animation-${index}`)
-            .click(((e) => this.onEnableToggle(e, animation)).bind(this));
-      });
-
-      this.data.fumbleAnimations.forEach((animation, index) => {
-         html
-            .find(`#enable-fumble-animation-${index}`)
-            .click(((e) => this.onEnableToggle(e, animation)).bind(this));
-      });
-   }
-
-   onReset() {
-      this.storedSettings = JSON.parse(JSON.stringify(defaultSettings));
+   onReset(e) {
+      e?.preventDefault();
+      this.loadStoredSettings(defaultSettings);
       this.render();
    }
 
-   onPlayAnimation(e, id, num) {
+   onPlayAnimation(e, list, index) {
       e.preventDefault();
       e.stopPropagation();
-      animationController.playById(id, num);
+      const id = this.storedSettings[list][index]?.id;
+      if (!id) return;
+      animationController.playById(id, list === "criticalAnimations" ? 20 : 1);
    }
 
-   onEnableToggle(e, animationObject) {
-      animationObject.enabled = !animationObject.enabled;
-      this.render();
+   onEnableToggle(e, list, index) {
+      const animation = this.storedSettings[list][index];
+      if (!animation) return;
+      animation.enabled = !!e.currentTarget.checked;
    }
 
-   _updateObject(events, formData) {
-      let updatedSettings = {
+   async _updateObject(event, formData) {
+      const updatedSettings = {
          ...game.settings.get(constants.modName, "settings"),
          criticalAnimations: this.storedSettings.criticalAnimations.map(
-            (animation) => ({ enabled: animation.enabled, id: animation.id })
+            ({ id, enabled }) => ({ id, enabled })
          ),
          fumbleAnimations: this.storedSettings.fumbleAnimations.map(
-            (animation) => ({ enabled: animation.enabled, id: animation.id })
+            ({ id, enabled }) => ({ id, enabled })
          ),
       };
 
-      game.settings.set(constants.modName, "settings", updatedSettings);
+      await game.settings.set(constants.modName, "settings", updatedSettings);
    }
 }

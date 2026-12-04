@@ -12,6 +12,7 @@
                      type="checkbox"
                      name="critEnabled"
                      id="enable-crit-animation-{{@index}}"
+                     data-animation-action="toggle" data-animation-list="criticalAnimations" data-animation-index="{{@index}}"
                      data-dtype="Boolean"
                      {{checked this.enabled}}
                      title="{{localize
@@ -22,7 +23,9 @@
                      {{this.name}}
                   </span>
                   <button
+                     type="button"
                      id="play-crit-animation-{{@index}}"
+                     data-animation-action="play" data-animation-list="criticalAnimations" data-animation-index="{{@index}}"
                      title="{{localize
                         'dramatic-rolls.configure-animations-settings-form.playAnimation'
                      }} {{this.name}}"
@@ -37,7 +40,7 @@
       <span class="list-header">{{localize
             "dramatic-rolls.configure-animations-settings-form.fumble-animations-list-title"
          }}</span>
-      <ul id="fumble-sounds-list">
+      <ul id="fumble-animations-list">
          {{#each fumbleAnimations}}
             <li class="form-group sound-option-group">
                <div class="group-line">
@@ -45,6 +48,7 @@
                      type="checkbox"
                      name="critEnabled"
                      id="enable-fumble-animation-{{@index}}"
+                     data-animation-action="toggle" data-animation-list="fumbleAnimations" data-animation-index="{{@index}}"
                      data-dtype="Boolean"
                      {{checked this.enabled}}
                      title="{{localize
@@ -55,7 +59,9 @@
                      {{this.name}}
                   </span>
                   <button
+                     type="button"
                      id="play-fumble-animation-{{@index}}"
+                     data-animation-action="play" data-animation-list="fumbleAnimations" data-animation-index="{{@index}}"
                      title="{{localize
                         'dramatic-rolls.configure-animations-settings-form.playAnimation'
                      }} {{this.name}}"
