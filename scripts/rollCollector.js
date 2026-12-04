@@ -106,18 +106,22 @@ const disableDueToNPC = (speaker) => {
 };
 
 const parseInlineRoll = (msg) => {
-   let JqInlineRolls = $($.parseHTML(msg.content)).filter(
-      ".inline-roll.inline-result"
-   );
+   // Parse into an inert document so nothing in the message (images,
+   // handlers) loads or runs. Search all descendants: v14's rich-text chat
+   // input wraps content in <p>, so inline rolls are no longer top-level
+   // nodes (a top-level-only jQuery .filter() misses them).
+   const doc = new DOMParser().parseFromString(msg.content ?? "", "text/html");
+   const elements = doc.querySelectorAll(".inline-roll.inline-result[data-roll]");
 
-   if (JqInlineRolls.length == 0 && !msg.isRoll) {
-      //it was a false positive
-      return [];
-   }
-
-   let inlineRollList = [];
-   JqInlineRolls.each((index, el) => {
-      inlineRollList.push(Roll.fromJSON(unescape(el.dataset.roll)));
+   const inlineRollList = [];
+   elements.forEach((el) => {
+      try {
+         inlineRollList.push(Roll.fromJSON(decodeURIComponent(el.dataset.roll)));
+      } catch (err) {
+         if (constants.debugMode) {
+            console.warn("dramatic-rolls | could not parse inline roll", err);
+         }
+      }
    });
 
    return inlineRollList;
