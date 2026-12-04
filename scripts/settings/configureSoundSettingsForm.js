@@ -1,8 +1,13 @@
 import constants from "../../constants.js";
+import { getFormApplicationClass, getFilePickerClass } from "../compat.js";
 import soundEffectController from "../controllers/soundEffectController.js";
 import { defaultSettings } from "./settings.js";
 
-export class ConfigureSoundSettingsForm extends FormApplication {
+const SOUND_LISTS = ["critSounds", "fumbleSounds"];
+
+const deepClone = (obj) => JSON.parse(JSON.stringify(obj));
+
+export class ConfigureSoundSettingsForm extends getFormApplicationClass() {
    static get defaultOptions() {
       return foundry.utils.mergeObject(super.defaultOptions, {
          title: game.i18n.localize(`${constants.modName}.configure-sounds-settings-form.title`),
@@ -14,168 +19,142 @@ export class ConfigureSoundSettingsForm extends FormApplication {
       });
    }
 
-   storedSettings = {};
+   /**
+    * Working copy of the sound lists that the form edits until it is saved.
+    *
+    * All UI handlers read from and write to this object by list name and
+    * index. Nothing relies on getData() returning the same array references
+    * (which older cores happened to do via mergeObject, but newer cores do
+    * not guarantee), and the cached world setting is never mutated directly.
+    */
+   storedSettings = null;
 
    getData(options) {
-      const nonSettingData = {
-         acceptedSoundFormats:
-            "audio/mpeg,audio/ogg,audio/x-flac,audio/flac,audio/wav,audio/webm",
-      };
-
-      if ($.isEmptyObject(this.storedSettings)) {
-         this.storedSettings = game.settings.get(constants.modName, "settings");
+      if (!this.storedSettings) {
+         const settings = game.settings.get(constants.modName, "settings");
+         this.storedSettings = {
+            critSounds: deepClone(settings?.critSounds ?? defaultSettings.critSounds),
+            fumbleSounds: deepClone(settings?.fumbleSounds ?? defaultSettings.fumbleSounds),
+         };
       }
 
-      const data = foundry.utils.mergeObject(nonSettingData, this.storedSettings);
-
-      this.data = data;
-      return data;
+      return {
+         acceptedSoundFormats:
+            "audio/mpeg,audio/ogg,audio/x-flac,audio/flac,audio/wav,audio/webm",
+         critSounds: deepClone(this.storedSettings.critSounds),
+         fumbleSounds: deepClone(this.storedSettings.fumbleSounds),
+      };
    }
 
    activateListeners(html) {
       super.activateListeners(html);
-      html.find('button[name="reset"]').click(this.onReset.bind(this));
-      html
-         .find('button[id="add-crit-sound-button"]')
-         .click(((e) => this.simulateCritInputClick(e)).bind(this));
-      html
-         .find('button[id="add-fumble-sound-button"]')
-         .click(((e) => this.simulateFumbleInputClick(e)).bind(this));
-      this.bindPlaySoundButtons(html);
-      this.bindRemoveSoundButtons(html);
-      this.bindVolumeSliders(html);
-      this.bindEnableSoundButtons(html);
-   }
+      const root = html instanceof HTMLElement ? html : html[0];
 
-   simulateCritInputClick(e) {
-      e.preventDefault();
-      e.stopPropagation();
-      new FilePicker({
-         type: "audio",
-         displayMode: "list",
-         canUpload: "true",
-         callback: (path) => this.onAddCrit(path),
-      }).render();
-   }
+      root
+         .querySelector('button[name="reset"]')
+         ?.addEventListener("click", (e) => this.onReset(e));
+      root
+         .querySelector("#add-crit-sound-button")
+         ?.addEventListener("click", (e) => this.openFilePicker(e, "critSounds"));
+      root
+         .querySelector("#add-fumble-sound-button")
+         ?.addEventListener("click", (e) => this.openFilePicker(e, "fumbleSounds"));
 
-   simulateFumbleInputClick(e) {
-      e.preventDefault();
-      e.stopPropagation();
-      new FilePicker({
-         type: "audio",
-         displayMode: "list",
-         canUpload: "true",
-         callback: (path) => this.onAddFumble(path),
-      }).render();
-   }
+      root.querySelectorAll("[data-sound-action]").forEach((el) => {
+         const list = el.dataset.soundList;
+         const index = Number(el.dataset.soundIndex);
+         if (!SOUND_LISTS.includes(list) || Number.isNaN(index)) return;
 
-   bindVolumeSliders(html) {
-      this.data.critSounds.forEach((soundObject, index) => {
-         html
-            .find(`input[id="crit-sound-volume-${index}`)
-            .change(((e) => this.onVolumeUpdate(e, soundObject)).bind(this));
-      });
-      this.data.fumbleSounds.forEach((soundObject, index) => {
-         html
-            .find(`input[id="fumble-sound-volume-${index}`)
-            .change(((e) => this.onVolumeUpdate(e, soundObject)).bind(this));
-      });
-   }
-
-   bindPlaySoundButtons(html) {
-      this.data.critSounds.forEach((soundObject, index) => {
-         html
-            .find(`button[id="play-crit-sound-${index}`)
-            .click(((e) => this.onPlaySound(e, soundObject)).bind(this));
-      });
-      this.data.fumbleSounds.forEach((soundObject, index) => {
-         html
-            .find(`button[id="play-fumble-sound-${index}`)
-            .click(((e) => this.onPlaySound(e, soundObject)).bind(this));
-      });
-   }
-
-   bindEnableSoundButtons(html) {
-      this.data.critSounds.forEach((soundObject, index) => {
-         html
-            .find(`#enable-crit-sound-${index}`)
-            .click(((e) => this.onEnableToggle(e, soundObject)).bind(this));
-      });
-      this.data.fumbleSounds.forEach((soundObject, index) => {
-         html
-            .find(`#enable-fumble-sound-${index}`)
-            .click(((e) => this.onEnableToggle(e, soundObject)).bind(this));
-      });
-   }
-
-   bindRemoveSoundButtons(html) {
-      this.data.critSounds.forEach((soundObject, index) => {
-         if (soundObject.isUserAddedSound) {
-            html.find(`button[id="delete-crit-sound-${index}`).click(
-               ((e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  this.storedSettings.critSounds.splice(index, 1);
-                  this.render();
-               }).bind(this)
-            );
-         }
-      });
-
-      this.data.fumbleSounds.forEach((soundObject, index) => {
-         if (soundObject.isUserAddedSound) {
-            html.find(`button[id="delete-fumble-sound-${index}`).click(
-               ((e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  this.storedSettings.fumbleSounds.splice(index, 1);
-                  this.render();
-               }).bind(this)
-            );
+         switch (el.dataset.soundAction) {
+            case "toggle":
+               el.addEventListener("change", (e) =>
+                  this.onEnableToggle(e, list, index)
+               );
+               break;
+            case "volume":
+               el.addEventListener("input", (e) =>
+                  this.onVolumeInput(e, list, index)
+               );
+               el.addEventListener("change", (e) =>
+                  this.onVolumeInput(e, list, index)
+               );
+               break;
+            case "play":
+               el.addEventListener("click", (e) =>
+                  this.onPlaySound(e, list, index)
+               );
+               break;
+            case "remove":
+               el.addEventListener("click", (e) =>
+                  this.onRemoveSound(e, list, index)
+               );
+               break;
          }
       });
    }
 
-   onReset() {
-      this.storedSettings = JSON.parse(JSON.stringify(defaultSettings));
-      this.render();
+   getSound(list, index) {
+      return this.storedSettings?.[list]?.[index];
    }
 
-   onAddCrit(newFilePath) {
-      this.storedSettings.critSounds.push({
+   openFilePicker(e, list) {
+      e.preventDefault();
+      e.stopPropagation();
+      const FilePickerClass = getFilePickerClass();
+      new FilePickerClass({
+         type: "audio",
+         displayMode: "list",
+         canUpload: true,
+         callback: (path) => this.onAddSound(list, path),
+      }).render(true);
+   }
+
+   onAddSound(list, newFilePath) {
+      this.storedSettings[list].push({
          enabled: true,
          path: newFilePath,
          isUserAddedSound: true,
          volume: 0.8,
       });
       this.render();
-      this.scrollToBottom("#crit-sounds-list");
+      this.scrollToBottom(list === "critSounds" ? "#crit-sounds-list" : "#fumble-sounds-list");
    }
 
-   onAddFumble(newFilePath) {
-      this.storedSettings.fumbleSounds.push({
-         enabled: true,
-         path: newFilePath,
-         isUserAddedSound: true,
-         volume: 0.8,
-      });
+   onRemoveSound(e, list, index) {
+      e.preventDefault();
+      e.stopPropagation();
+      const sound = this.getSound(list, index);
+      if (!sound?.isUserAddedSound) return;
+      this.storedSettings[list].splice(index, 1);
       this.render();
-      this.scrollToBottom("#fumble-sounds-list");
+   }
+
+   onReset(e) {
+      e?.preventDefault();
+      this.storedSettings = {
+         critSounds: deepClone(defaultSettings.critSounds),
+         fumbleSounds: deepClone(defaultSettings.fumbleSounds),
+      };
+      this.render();
    }
 
    scrollToBottom(selector) {
       setTimeout(() => {
-         $(selector).scrollTop($(selector)[0].scrollHeight);
+         const el = this.element?.[0]?.querySelector?.(selector) ??
+            document.querySelector(selector);
+         if (el) el.scrollTop = el.scrollHeight;
       }, 100);
    }
 
-   onPlaySound(e, soundObject) {
+   onPlaySound(e, list, index) {
       e.preventDefault();
       e.stopPropagation();
+      const sound = this.getSound(list, index);
+      if (!sound) return;
       soundEffectController.playSound(
          {
-            src: soundObject.path,
-            volume: soundObject.volume,
+            src: sound.path,
+            volume: sound.volume,
             autoplay: true,
             loop: false,
          },
@@ -183,25 +162,34 @@ export class ConfigureSoundSettingsForm extends FormApplication {
       );
    }
 
-   onVolumeUpdate(e, soundObject) {
-      soundObject.volume = Number(e.currentTarget.value);
-      this.render();
+   // Update state and the numeric read-out in place. No re-render is needed,
+   // which also keeps the list's scroll position while dragging.
+   onVolumeInput(e, list, index) {
+      const sound = this.getSound(list, index);
+      const value = Number(e.currentTarget.value);
+      if (!sound || Number.isNaN(value)) return;
+      sound.volume = value;
+      const display = e.currentTarget
+         .closest(".group-line")
+         ?.querySelector(".volume-display");
+      if (display) display.value = value;
    }
 
-   onEnableToggle(e, soundObject) {
-      soundObject.enabled = !soundObject.enabled;
-      this.render();
+   // Read the checkbox's real state rather than toggling, so the stored value
+   // can never drift from what the user sees.
+   onEnableToggle(e, list, index) {
+      const sound = this.getSound(list, index);
+      if (!sound) return;
+      sound.enabled = !!e.currentTarget.checked;
    }
 
-   _updateObject(events, formData) {
-      let updatedSettings = {
+   async _updateObject(event, formData) {
+      const updatedSettings = {
          ...game.settings.get(constants.modName, "settings"),
-         critSounds: JSON.parse(JSON.stringify(this.storedSettings.critSounds)),
-         fumbleSounds: JSON.parse(
-            JSON.stringify(this.storedSettings.fumbleSounds)
-         ),
+         critSounds: deepClone(this.storedSettings.critSounds),
+         fumbleSounds: deepClone(this.storedSettings.fumbleSounds),
       };
 
-      game.settings.set(constants.modName, "settings", updatedSettings);
+      await game.settings.set(constants.modName, "settings", updatedSettings);
    }
 }

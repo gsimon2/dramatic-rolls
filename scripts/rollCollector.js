@@ -1,5 +1,6 @@
 import constants from "../constants.js";
 import { handleEffects } from "./main.js";
+import { getCoreGeneration, getMessageAuthor } from "./compat.js";
 
 /**
  * Pending Rolls Map
@@ -24,7 +25,7 @@ export const initRollCollection = () => {
          }
       }
 
-      const isRoller = msg.author.id == game.userId;
+      const isRoller = getMessageAuthor(msg)?.id == game.userId;
       const isPublicRoll = rolls.length && !msg.whisper.length;
 
       if (!!rolls.length && isRoller && !disableDueToNPC(msg.speaker)) {
@@ -32,7 +33,12 @@ export const initRollCollection = () => {
       }
    });
 
-   Hooks.on("renderChatMessage", (msg) => {
+   // renderChatMessage was deprecated in v13 in favor of renderChatMessageHTML
+   // (and is slated for removal). Only the message argument is used, so the
+   // same handler works for both hooks.
+   const renderHook =
+      getCoreGeneration() >= 13 ? "renderChatMessageHTML" : "renderChatMessage";
+   Hooks.on(renderHook, (msg) => {
       const storedInfo = pendingRolls.get(msg.id);
 
       if (!storedInfo) {
@@ -100,18 +106,22 @@ const disableDueToNPC = (speaker) => {
 };
 
 const parseInlineRoll = (msg) => {
-   let JqInlineRolls = $($.parseHTML(msg.content)).filter(
-      ".inline-roll.inline-result"
-   );
+   // Parse into an inert document so nothing in the message (images,
+   // handlers) loads or runs. Search all descendants: v14's rich-text chat
+   // input wraps content in <p>, so inline rolls are no longer top-level
+   // nodes (a top-level-only jQuery .filter() misses them).
+   const doc = new DOMParser().parseFromString(msg.content ?? "", "text/html");
+   const elements = doc.querySelectorAll(".inline-roll.inline-result[data-roll]");
 
-   if (JqInlineRolls.length == 0 && !msg.isRoll) {
-      //it was a false positive
-      return [];
-   }
-
-   let inlineRollList = [];
-   JqInlineRolls.each((index, el) => {
-      inlineRollList.push(Roll.fromJSON(unescape(el.dataset.roll)));
+   const inlineRollList = [];
+   elements.forEach((el) => {
+      try {
+         inlineRollList.push(Roll.fromJSON(decodeURIComponent(el.dataset.roll)));
+      } catch (err) {
+         if (constants.debugMode) {
+            console.warn("dramatic-rolls | could not parse inline roll", err);
+         }
+      }
    });
 
    return inlineRollList;

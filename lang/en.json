@@ -29,6 +29,10 @@
             "name": "PF2E Only - Trigger effects based on degree of success",
             "label": "If checked, will trigger a critical effect if the roll result is 10 or more above the roll DC. Will trigger a fumble effect if the roll result is 10 or more below the roll DC"
          },
+         "dnd5e-trigger-on-system-critical": {
+            "name": "D&D 5e Only - Use the system's critical range",
+            "label": "If checked, d20 rolls that D&D 5e marks as critical or fumbled (for example a 19 with Improved Critical) also trigger effects, not just natural 20s and 1s."
+         },
          "sound-volume-multiplier": {
             "name": "Sound Volume Multiplier",
             "label": "Adjust the volume of all dramatic roll sound effects (0 = silent, 1 = full volume). This setting is saved per player."
